@@ -7,7 +7,7 @@ package flappyBirdAI.view;
 import flappyBirdAI.model.AbstractGameObject;
 import flappyBirdAI.model.GameObject;
 import flappyBirdAI.model.SpriteDescriptor;
-import java.util.Set;
+import java.util.Arrays;
 import java.util.function.IntFunction;
 
 // Interfaccia generica per il rendering dei GameObject, parametrizzata sul tipo di contesto grafico G e sul tipo di immagine I
@@ -35,8 +35,8 @@ public interface GameRenderer<G, I> {
 	    return frames;
 	}
 
-	default void preloadSprites(Set<AbstractGameObject> vGameObj) {
-		vGameObj.stream()
+	default void preloadSprites(AbstractGameObject[] vGameObj) {
+		Arrays.stream(vGameObj)
 			.flatMap(obj -> obj.getRenderableComponents().stream())
 			.map(GameObject::getSpriteDescriptor)
 			.distinct()

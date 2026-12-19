@@ -9,7 +9,6 @@ import flappyBirdAI.controller.GameStats;
 import flappyBirdAI.model.AbstractGameObject;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
-import java.util.Set;
 
 public interface GameView {
 	
@@ -61,12 +60,12 @@ public interface GameView {
     // --- Metodi Astratti per Aggiornamento della UI e Rendering Area di Gioco ---
     
     void updateGameStats(GameStats stats);
-    void updateDisplay(GameStats stats, Set<AbstractGameObject> vGameObj);
+    void updateDisplay(GameStats stats, AbstractGameObject[] vGameObj);
     void renderGameArea();
     
     // --- Metodi Astratti per Aggiornamento Animazioni ---
     
-    void preloadSprites(Set<AbstractGameObject> vGameObj);
+    void preloadSprites(AbstractGameObject[] vGameObj);
     void updateAnimations();
     
     // --- Metodi Astratti per Gestione Pausa ---

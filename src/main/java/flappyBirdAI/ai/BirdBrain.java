@@ -15,12 +15,7 @@ import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
 import java.io.Serializable;
 import java.util.List;
-import java.util.Set;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.StringJoiner;
@@ -34,10 +29,17 @@ public class BirdBrain implements Serializable {
 
 	// --- Costanti di Configurazione ---
 	
-	public static final Set<String> V_INPUT_KEYS = Set.of("yBird", "vyBird", "yCenterTubeHole", "xDistBirdTube");
-    public static final int NUM_INPUT = V_INPUT_KEYS.size();
+	// Versione del formato JSON dei pesi della rete neurale
+	// Da incrementare se cambia qualcosa che altera il significato dei pesi (ordine input, normalizzazione, attivazione)
+	private static final int FORMAT_VERSION = 1;
+	
+	// Ordine degli input = ordine delle colonne della prima matrice dei pesi (e dei file salvati)
+	// IN_* devono corrispondere agli indici di INPUT_ORDER
+	private static final List<String> INPUT_ORDER = List.of("yBird", "vyBird", "yCenterTubeHole", "xDistBirdTube");
+	public static final int IN_Y_BIRD = 0, IN_VY_BIRD = 1, IN_Y_CENTER_TUBE_HOLE = 2, IN_X_DIST_BIRD_TUBE = 3;
+	public static final int NUM_INPUT = INPUT_ORDER.size();
 
-    // numero di neuroni per ogni layer della rete neurale
+    // Numero di neuroni per ogni layer della rete neurale
     private static final List<Integer> V_NEURONS = List.of(4, 4, 1);
     private static final int NUM_LAYERS = V_NEURONS.size();
 
@@ -90,6 +92,9 @@ public class BirdBrain implements Serializable {
     	Objects.requireNonNull(brainJson, "JSON Object Cannot be Null");
     	
     	// Verifica la presenza dei campi richiesti nel JSON
+    	if (!brainJson.has("formatVersion")) {
+    		throw new BadFileFormatException("Missing 'formatVersion' Field in JSON");
+    	}
     	if (!brainJson.has("nInputs")) {
     		throw new BadFileFormatException("Missing 'nInputs' Field in JSON");
 	    }
@@ -103,6 +108,11 @@ public class BirdBrain implements Serializable {
 			throw new BadFileFormatException("Missing 'weights' Field in JSON");
 		}
     	
+    	int jsonVersion = brainJson.get("formatVersion").getAsInt();
+    	if (jsonVersion != FORMAT_VERSION) {
+    		throw new BadFileFormatException("Incompatible Format Version: Expected " + FORMAT_VERSION + ", Found " + jsonVersion);
+    	}
+    	
 	    int jsonNInputs = brainJson.get("nInputs").getAsInt();
 	    if (jsonNInputs != NUM_INPUT) {
 	        throw new BadFileFormatException("Incompatible Input Size: Expected " + NUM_INPUT + ", Found " + jsonNInputs);
@@ -112,9 +122,8 @@ public class BirdBrain implements Serializable {
 	    Type typeStringList = new TypeToken<List<String>>() {}.getType();
 	    List<String> jsonInputKeys = gson.fromJson(brainJson.get("inputKeys"), typeStringList);
 	    
-	    // Converte List a Set per il confronto con V_INPUT_KEYS
-	    if (!new HashSet<>(jsonInputKeys).equals(V_INPUT_KEYS)) {
-	        throw new BadFileFormatException("Incompatible Input Keys: Expected " + V_INPUT_KEYS + ", Found " + jsonInputKeys);
+	    if (!INPUT_ORDER.equals(jsonInputKeys)) {
+	    	throw new BadFileFormatException("Incompatible Input Keys: Expected " + INPUT_ORDER + ", Found " + jsonInputKeys);
 	    }
 	    
 	    Type typeIntegerList = new TypeToken<List<Integer>>() {}.getType();
@@ -150,41 +159,37 @@ public class BirdBrain implements Serializable {
     
     // --- Logica Rete Neurale ---
     
-    public boolean think(Map<String, Double> vInputs) throws NullPointerException, IllegalArgumentException {
-		Matrix mInputs = buildInputMatrix(vInputs), tempInputs = mInputs, tempResult = null;
-
-        for (int i = 0; i < NUM_LAYERS; ++i) {
-        	tempResult = weights[i].multiply(tempInputs);
-            tempResult = tempResult.applyFunction(this::sigmoid);
-            tempInputs = tempResult;
-        }
-
-        return tempResult.get(0, 0) > 0.5;
-    }
-    
-    // --- Gestione Input ---
-    
-    private Matrix buildInputMatrix(Map<String, Double> vInputs) {
-        Objects.requireNonNull(vInputs, "Inputs Map Cannot be Null");
-        if (vInputs.size() != NUM_INPUT) {
-            throw new IllegalArgumentException("Incorrect Number of Inputs");
-        }
-        for (String key : vInputs.keySet()) {
-            if (!V_INPUT_KEYS.contains(key)) {
-                throw new IllegalArgumentException("Incorrect Input Key: " + key);
-            }
-        }
-        
-        // Normalizzazione degli Input
-        Map<String, Double> vInputsNormalized = normalize(vInputs);
-        
-        // Creazione Matrice degli Input
-        Matrix mInputs = new Matrix(NUM_INPUT, 1);
-        int i = 0;
-        for (Double value : vInputsNormalized.values()) {
-            mInputs.set(i++, 0, value);
-        }
-        return mInputs;
+    public boolean think(double[] vInputs) throws NullPointerException, IllegalArgumentException {
+    	Objects.requireNonNull(vInputs, "Inputs Cannot be Null");
+    	if (vInputs.length != NUM_INPUT) {
+    		throw new IllegalArgumentException("Incorrect Number of Inputs");
+    	}
+    	
+    	// Normalizzazione degli input tra -1 e +1
+    	double[] in = normalize(vInputs), out;
+    	Matrix w;
+    	double sum;
+    	
+    	for (int l = 0; l < NUM_LAYERS; l++) {
+    		// Matrice dei pesi del layer corrente
+    		w = weights[l];
+    		out = new double[w.getNRows()];
+    		// Moltiplicazione matrice dei pesi per il vettore colonna di input del layer corrente
+    		for (int r = 0; r < w.getNRows(); r++) {
+    			sum = 0;
+    			for (int c = 0; c < w.getNCols(); c++) {
+    				sum += w.get(r, c) * in[c];
+    			}
+    			// Funzione di attivazione Sigmoid per ottenere un output tra 0 e 1
+    			out[r] = sigmoid(sum);
+    		}
+    		// L'output del layer corrente diventa l'input per il layer successivo
+    		in = out;
+    	}
+    	
+    	// Output finale della rete neurale (ultimo layer) è un singolo valore tra 0 e 1
+    	// che rappresenta la probabilità di saltare (jump) o meno. Se > 0.5 allora il Bird salta, altrimenti no.
+    	return in[0] > 0.5;
     }
     
     // --- Gestione Pesi ---
@@ -229,24 +234,25 @@ public class BirdBrain implements Serializable {
     
     // --- Funzioni di Supporto Interne alla Rete Neurale ---
 
-    // Normalizzazione dei Valori di Input Tra -1 e +1
-    private Map<String, Double> normalize(Map<String, Double> list) {
-        Map<String, Double>  normalizedList = new HashMap<>(list.size());
-
-        // Ottenere Valore Massimo e Minimo da Lista di Input
-        double max = Collections.max(list.values());
-        double min = Collections.min(list.values());
-
-        // Normalizzare i Valori di Input Tra -1 e +1
-        for (Map.Entry<String, Double> entry : list.entrySet()) {
-            normalizedList.put(entry.getKey(), 2 * ((entry.getValue() - min) / (max - min)) - 1);
-        }
-
-        return normalizedList;
+    // Normalizzazione Min-Max dei Valori di input Tra -1 e +1
+    private static double[] normalize(double[] v) {
+    	double min = v[0], max = v[0];
+    	// Trovare il Valore Massimo e Minimo dell'Array di input
+    	for (double x : v) {
+    		if (x < min) min = x;
+    		if (x > max) max = x;
+    	}
+    	
+    	double[] normalizedV = new double[v.length];
+    	for (int i = 0; i < v.length; ++i) {
+    		normalizedV[i] = 2 * ((v[i] - min) / (max - min)) - 1;
+    	}
+    	
+    	return normalizedV;
     }
 
     // Funzione di Attivazione (Sigmoid) --> Result Range: 0 - 1
-    private double sigmoid(double x) {
+    private static double sigmoid(double x) {
         return 1 / (1 + Math.exp(-x));
     }
     
@@ -262,8 +268,9 @@ public class BirdBrain implements Serializable {
         Gson gson = new Gson();
         JsonObject brainJson = new JsonObject();
         
+        brainJson.addProperty("formatVersion", FORMAT_VERSION);
         brainJson.addProperty("nInputs", NUM_INPUT);
-        brainJson.add("inputKeys", gson.toJsonTree(V_INPUT_KEYS));
+        brainJson.add("inputKeys", gson.toJsonTree(INPUT_ORDER));
         brainJson.add("nNeurons", gson.toJsonTree(V_NEURONS));
         brainJson.addProperty("nLayers", NUM_LAYERS);
         brainJson.addProperty("maxValue", WEIGHT_MAX_VALUE);

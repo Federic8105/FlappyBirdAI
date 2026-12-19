@@ -7,8 +7,6 @@ package flappyBirdAI.model.entities;
 import flappyBirdAI.ai.BirdBrain;
 import flappyBirdAI.model.AbstractGameObject;
 import flappyBirdAI.model.SpriteDescriptor;
-
-import java.util.Map;
 import java.util.Objects;
 
 public class FlappyBird extends AbstractGameObject {
@@ -31,23 +29,31 @@ public class FlappyBird extends AbstractGameObject {
 	// Pubblici per Performance in Game Loop
 	public double vy = 0;
     
-	private final BirdBrain brain;
+	private BirdBrain brain;
 	
 	// -- Costruttori ---
 
 	public FlappyBird(int x0, int y0, BirdBrain brain) throws NullPointerException {
-		this.brain = Objects.requireNonNull(brain, "Bird Brain Cannot be Null");
-        x = x0;
-		y = y0;
 		w = FlappyBird.WIDTH;
 		h = FlappyBird.HEIGHT;
-
+		reset(x0, y0, brain);
+	}
+	
+	// --- Reset Stato ---
+	
+	public void reset(int x0, int y0, BirdBrain newBrain) throws NullPointerException {
+		brain = Objects.requireNonNull(newBrain, "Bird Brain Cannot be Null");
+		x = x0;
+		y = y0;
+		vy = 0;
+		isAlive = true;
+		frameIndex = 0;
 		updateHitBox();
 	}
 	
 	// --- Cervello e Decisione AI ---
 
-	public boolean think(Map<String, Double> vInputs) {
+	public boolean think(double[] vInputs) {
 		return brain.think(vInputs);
 	}
 	

@@ -16,7 +16,6 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.Objects;
 import java.util.function.Consumer;
 import javax.swing.*;
@@ -80,7 +79,7 @@ public class SwingGameView extends JFrame implements GameView {
  	private final int initWidth, initHeight;
  	private final boolean isFullScreen;
 
-    private Set<AbstractGameObject> currentVGameObj;
+    private AbstractGameObject[] currentVGameObj;
     
     // --- Timers ---
     
@@ -257,7 +256,7 @@ public class SwingGameView extends JFrame implements GameView {
                 }
                 
                 // Disegnare tutti gli oggetti di gioco
-                if (currentVGameObj != null && !currentVGameObj.isEmpty()) {
+                if (currentVGameObj != null && currentVGameObj.length > 0) {
                     for (AbstractGameObject obj : currentVGameObj) {
                         if (obj != null) {
                         	spriteRenderer.render(g2d, obj);
@@ -771,7 +770,7 @@ public class SwingGameView extends JFrame implements GameView {
 	}
 	
 	@Override
-    public void updateDisplay(GameStats stats, Set<AbstractGameObject> vGameObj) throws NullPointerException {
+    public void updateDisplay(GameStats stats, AbstractGameObject[] vGameObj) throws NullPointerException {
 		Objects.requireNonNull(stats, "Game Stats Cannot be Null");
 		Objects.requireNonNull(vGameObj, "Game Objects List Cannot be Null");
 				
@@ -836,8 +835,8 @@ public class SwingGameView extends JFrame implements GameView {
 	// --- Rendering e Animazioni ---
 	
 	@Override
-    public void preloadSprites(Set<AbstractGameObject> vGameObj) {
-    	if (vGameObj != null && !vGameObj.isEmpty()) {
+    public void preloadSprites(AbstractGameObject[] vGameObj) {
+    	if (vGameObj != null && vGameObj.length > 0) {
     		// Precaricare le immagini dei GameObject per evitare ritardi durante il rendering
     		spriteRenderer.preloadSprites(vGameObj);
 		}
@@ -845,7 +844,7 @@ public class SwingGameView extends JFrame implements GameView {
     
     @Override
     public void updateAnimations() {
-    	if (currentVGameObj == null || currentVGameObj.isEmpty()) {
+    	if (currentVGameObj == null || currentVGameObj.length == 0) {
             return;
         }
     	

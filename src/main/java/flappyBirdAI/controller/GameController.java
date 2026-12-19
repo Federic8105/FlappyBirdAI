@@ -9,24 +9,24 @@ import flappyBirdAI.model.AbstractGameObject;
 import flappyBirdAI.model.entities.FlappyBird;
 import flappyBirdAI.model.entities.TubePair;
 import flappyBirdAI.view.GameView;
-import javafx.application.Platform;
 import flappyBirdAI.persistence.BirdBrainFileStorage;
 import flappyBirdAI.persistence.BirdBrainFileStorage.ShutdownResult;
+import javafx.application.Platform;
+import java.awt.Rectangle;
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.Optional;
-import java.util.Map;
 import java.util.Objects;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class GameController {
 	
 	// --- Costanti di Configurazione ---
 	
 	public static final int MIN_N_BIRDS_X_GEN = 1, MAX_N_BIRDS_X_GEN = 100000;
+	// Posizione X di partenza degli uccelli
+	private static final int BIRD_START_X = 20;
 	
 	// --- Riferimenti a Componenti Esterne ---
 	
@@ -36,8 +36,10 @@ public final class GameController {
     
 	// --- Campi di Stato ---
 	
-    private final Set<AbstractGameObject> vGameObj;
-    private final Map<String, Double> brainInputMap = new HashMap<>(BirdBrain.NUM_INPUT);
+    private final FlappyBird[] vBirds;
+    // Dimensione iniziale stimata massima di TubePair alla volta
+    private final List<TubePair> vTubes = new ArrayList<>(10);
+    private final double[] brainInputs = new double[BirdBrain.NUM_INPUT];
     private final int nBirdsXGen, nBirdsRegen;
     
     private int lastGameHeight;
@@ -69,7 +71,7 @@ public final class GameController {
 		this.nBirdsXGen = nBirdsXGen;
 		this.nBirdsRegen = (int) (nBirdsXGen * (birdsRegenPerc / 100.0));
 		
-		vGameObj = new HashSet<>(nBirdsXGen + 15); // Capacità Iniziale Stimata (nBirds + TubePairs)
+		vBirds = new FlappyBird[nBirdsXGen];
 		gameView.setController(this);
 		gameClock.start();
 	}
@@ -84,10 +86,9 @@ public final class GameController {
 		long sleepTime;
 		Optional<TubePair> firstTubePairOpt;
 		TubePair previousFirstTubePair = null, currTargetTubePair;
-		Optional<FlappyBird> randBirdOpt;
 		Optional<BirdBrain> autoSaveInGenBrain, autoSaveEndGenBrain;
 		// Copia Snapshot per Thread-Safety
-		Set<AbstractGameObject> vGameObjSnapshot;
+		AbstractGameObject[] snap;
 		
 		lastGameHeight = getGameHeight();
 		
@@ -97,12 +98,13 @@ public final class GameController {
 				addFirstGenBirds();
 			}
 			addNewTubePair();
-			vGameObjSnapshot = new HashSet<>(vGameObj);
+			
+			snap = buildSnapshot();
 		}
 		
 		// Precaricare le Sprite per Migliorare le Prestazioni di Rendering
 		// Fuori da synchronized per Evitare di Bloccare il Thread di Gioco durante il Preload di Sprite I/O
-		gameView.preloadSprites(vGameObjSnapshot);
+		gameView.preloadSprites(snap);
 		
 		synchronized (lock) {
 			// avvio della sessione di gioco e del cronometro dopo il preload delle sprite per evitare che il tempo di caricamento delle sprite venga conteggiato nel tempo di gioco
@@ -137,7 +139,7 @@ public final class GameController {
 						
 						if (checkAndRecreateTubesOnResize(gameHeight)) {
 							// Aggiornare la Vista per Mostrare lo Stato di Pausa con Copia Snapshot degli Oggetti di Gioco (Thread-Safe)
-							gameView.updateDisplay(gameStats, new HashSet<>(vGameObj));
+							gameView.updateDisplay(gameStats, buildSnapshot());
 						} else {
 							// Aggiornare la Vista per Mostrare lo Stato di Pausa senza copiare gli oggetti di gioco che non cambiano durante la pausa
 							gameView.updateGameStats(gameStats);
@@ -159,6 +161,11 @@ public final class GameController {
 			}
 			
 			synchronized (lock) {
+				
+				// Se viene chiamato resetGame() o loadBrainAsync() tra il primo lock e questo
+				if (gameStats.nBirds == 0 || brainLoadRequest) {
+					continue; // al giro successivo il controllo di uscita fa il break
+				}
 
 				// Calcolo del Tempo trascorso in Secondi tra Frames (Delta Time del Gioco - Influenzato dal Dt Multiplier)
 				dt = gameClock.getDeltaTime();
@@ -172,20 +179,13 @@ public final class GameController {
 				// Aggiornare il Tempo di Vita della Generazione Attuale
 				gameStats.currLifeTime = gameClock.addGenLifeTime(dt);
 				
-				randBirdOpt = getRandomBird();
-				
 				// Nuovo Record di BLT quindi aggiornare bestBirdBrainOpt con il cervello dell'uccello casuale selezionato, hanno tutti lo stesso lifetime
 				if (gameStats.currLifeTime > gameStats.bestLifeTime) {
 				    gameStats.bestLifeTime = gameStats.currLifeTime;
-				    
-				    if (randBirdOpt.isPresent()) {
-				    	bestBirdBrainOpt = Optional.of(randBirdOpt.get().getBrain());
-				    } else {
-				    	bestBirdBrainOpt = Optional.empty();
-				    }
+				    bestBirdBrainOpt = Optional.of(vBirds[0].getBrain());
 				}
 				
-	        	firstTubePairOpt = getFirstTubePair(randBirdOpt);
+	        	firstTubePairOpt = getFirstTubePair(vBirds[0]);
 				if (firstTubePairOpt.isPresent()) {
 					currTargetTubePair = firstTubePairOpt.get();
 					
@@ -203,7 +203,7 @@ public final class GameController {
 				}
 				
 	            updateGameObjects(dt, gameWidth, gameHeight, getTubeHitBoxes(firstTubePairOpt), firstTubePairOpt);
-	            deleteDeadGameObjects();
+	            deleteDeadTubes();
 				checkNewTube(gameWidth);
 				
 				sleepTime = gameClock.setFrameEndTime();
@@ -225,7 +225,7 @@ public final class GameController {
 				// - game objects (potenzialmente molti, es. migliaia di bird): 
 				//   Soluzione 2 (volatile) se il difetto visivo di un frame "storto" è accettabile (costo ~0)
 				//   Soluzione 1 (snapshot) se serve consistenza garantita, valutando il costo di allocazione a frame
-				gameView.updateDisplay(gameStats, new HashSet<>(vGameObj));
+				gameView.updateDisplay(gameStats, buildSnapshot());
 				gameView.renderGameArea();
 	            
 	            // Controllo se autosave durante la generazione è da fare e ritorna Optional<BirdBrain> con bestBirdBrain da salvare se è il momento di fare l'autosave, altrimenti Optional vuoto
@@ -271,7 +271,7 @@ public final class GameController {
 	        gameStats.resetToFirstGen();
 	        gameClock.reset();
 	        
-	        vGameObj.clear();
+			vTubes.clear();
 	        bestBirdBrainOpt = Optional.empty();
 	        
 	        addNewTubePair();
@@ -280,10 +280,22 @@ public final class GameController {
 	
 	// --- Aggiornamento Oggetti di Gioco/Helper Methods ---
 	
+	// Creazione di una Copia Snapshot degli Oggetti di Gioco per Thread-Safety
+	// Da chiamare solo con il lock acquisito
+	private AbstractGameObject[] buildSnapshot() {
+		AbstractGameObject[] snap = new AbstractGameObject[vTubes.size() + gameStats.nBirds];
+		int i = 0;
+		// TubePair inseriti prima degli uccelli
+		for (TubePair t : vTubes) {
+			snap[i++] = t;
+		}
+		System.arraycopy(vBirds, 0, snap, i, gameStats.nBirds);
+		return snap;
+	}
+	
 	private Rectangle[] getTubeHitBoxes(Optional<TubePair> firstTubePairOpt) {
 		return firstTubePairOpt.isPresent() ? firstTubePairOpt.get().getHitBox() : new Rectangle[0];
 	}
-	
 
 	private boolean checkAndRecreateTubesOnResize(int gameHeight) {
 	    // Controllo se l'Altezza della Finestra di Gioco è Cambiata
@@ -297,88 +309,89 @@ public final class GameController {
 	}
 	
 	private void recreateTubePairs(int gameHeight) {
-		Set<TubePair> newTubePairs = new HashSet<>(15);
 		double holeRatio;
-		for (AbstractGameObject obj : vGameObj) {
-			if (obj instanceof TubePair currTubePair && currTubePair.isAlive()) {
-				// Mantenere la posizione relativa del buco rispetto alla vecchia altezza
-				holeRatio = (double) currTubePair.getYTubeHoleCenter() / lastGameHeight;
-				newTubePairs.add(new TubePair(currTubePair.x, gameHeight, holeRatio));
+		TubePair t;
+		
+		// scorrere la lista dei TubePair al contrario per non saltare elementi quando si rimuovono TubePair dalla lista
+		for (int i = vTubes.size() - 1; i >= 0; i--) {
+			t = vTubes.get(i);
+			if (!t.isAlive()) {
+				// sposta a sx di 1 posizione tutti i TubePair successivi
+				vTubes.remove(i);
+			} else {
+				holeRatio = (double) t.getYTubeHoleCenter() / lastGameHeight;
+				vTubes.set(i, new TubePair(t.x, gameHeight, holeRatio));
 			}
 		}
-		
-		// Rimuovere tutti i TubePair esistenti e aggiungere i nuovi
-		vGameObj.removeIf(obj -> obj instanceof TubePair);
-		vGameObj.addAll(newTubePairs);
 	}
 
 	private void updateGameObjects(double dt, int gameWidth, int gameHeight, Rectangle[] tubeHitBoxes, Optional<TubePair> firstTubePairOpt) {
-        TubePair firstTubePair;
+        FlappyBird bird;
+        int i = 0, nAliveBirds = gameStats.nBirds;
         
-		for (AbstractGameObject obj : vGameObj) {
-        	
-            if (obj instanceof FlappyBird currBird && currBird.isAlive()) {
-                
-            	// Controllo Collisioni e Limiti Schermo - Flappy Bird Morto
-                if (currBird.checkCollision(tubeHitBoxes) || currBird.isOutOfScreen(gameWidth, gameHeight)) {
-                    currBird.setAlive(false);
-        			gameStats.nBirds--;
-                    continue;
-                    
-                // AI Decision
-                } else if (firstTubePairOpt.isPresent()) {
-                	
-                	firstTubePair = firstTubePairOpt.get();
-                	
-                	brainInputMap.put("yBird", (double) currBird.y);
-                	brainInputMap.put("vyBird", currBird.vy);
-                	brainInputMap.put("yCenterTubeHole", (double) firstTubePair.getYTubeHoleCenter());
-                	brainInputMap.put("xDistBirdTube", (double) firstTubePair.x - currBird.x);
-                    
-                    if (currBird.think(brainInputMap)) {
-                        currBird.jump();
-                    }
-                }
-                
-                currBird.updateXY(dt);
-                
-            } else if (obj instanceof TubePair currTubePair && currTubePair.isAlive()) {
-            	// Rimuovere i Tube che sono usciti dallo schermo           
-                if (currTubePair.isOutOfScreen(gameWidth, gameHeight)) {
-                    currTubePair.setAlive(false);
-                } else {
-                    currTubePair.updateXY(dt);
-                }
+        // Calcolo Input per il BirdBrain basato sul primo TubePair davanti al Bird (se esiste)
+        // fatto una sola volta per ogni frame
+    	boolean hasTube = firstTubePairOpt.isPresent();
+    	int tubeX = 0;
+    	if (hasTube) {
+    		TubePair firstTubePair = firstTubePairOpt.get();
+    		tubeX = firstTubePair.x;
+    		brainInputs[BirdBrain.IN_Y_CENTER_TUBE_HOLE] = firstTubePair.getYTubeHoleCenter();
+    	}
+        
+        // Posizioni [0, nAliveBirds) contengono bird vivi, posizioni [nAliveBirds, vBirds.length) contengono bird morti
+		while (i < nAliveBirds) {
+			bird = vBirds[i];
+			
+        	// Controllo Collisioni e Limiti Schermo - Flappy Bird Morto
+            if (bird.checkCollision(tubeHitBoxes) || bird.isOutOfScreen(gameWidth, gameHeight)) {
+    			bird.setAlive(false);
+    			// Swap-remove: l'ultimo vivo prende il posto del morto, che finisce in fondo
+    			nAliveBirds--;
+    			vBirds[i] = vBirds[nAliveBirds];
+    			vBirds[nAliveBirds] = bird;
+    			// Non si incrementa i perchè la posizione i contiene un bird non ancora aggiornato ora
+    			continue;
             }
-        }
+            
+            // AI Decision
+            if (hasTube) {
+            	brainInputs[BirdBrain.IN_Y_BIRD] = bird.y;
+    			brainInputs[BirdBrain.IN_VY_BIRD] = bird.vy;
+    			brainInputs[BirdBrain.IN_X_DIST_BIRD_TUBE] = tubeX - bird.x;
+                
+                if (bird.think(brainInputs)) {
+                	bird.jump();
+                }
+                
+            }
+            
+            bird.updateXY(dt);
+            i++; 
+		}
+		gameStats.nBirds = nAliveBirds;
+            
+        for (TubePair tubePair : vTubes) {
+			// Rimuovere i Tube che sono usciti dallo schermo           
+            if (tubePair.isOutOfScreen(gameWidth, gameHeight)) {
+            	tubePair.setAlive(false);
+            } else {
+            	tubePair.updateXY(dt);
+            }
+		}
+        
     }
 	
-	private void deleteDeadGameObjects() {
-		vGameObj.removeIf(obj -> !obj.isAlive());
+	private void deleteDeadTubes() {
+		vTubes.removeIf(t -> !t.isAlive());
 	}
 	
-	private Optional<FlappyBird> getRandomBird() {
-        for (AbstractGameObject obj : vGameObj) {
-            if (obj instanceof FlappyBird currBird && currBird.isAlive()) {
-                return Optional.of(currBird);
-            }
-        }
-        return Optional.empty();
-    }
-	
-	private Optional<TubePair> getFirstTubePair(Optional<FlappyBird> birdOpt) {
-		if (birdOpt.isEmpty()) {
-			return Optional.empty();
-		}
-		
-		FlappyBird bird = birdOpt.get();
+	private Optional<TubePair> getFirstTubePair(FlappyBird bird) {
 		TubePair firstTubePair = null;
 		
-		for (AbstractGameObject obj : vGameObj) {
-			if (obj instanceof TubePair currTubePair && currTubePair.isAlive()) {
-				if (firstTubePair == null || (currTubePair.x < firstTubePair.x && (currTubePair.x + TubePair.WIDTH) >= bird.x)) {
-					firstTubePair = currTubePair;
-				}
+		for (TubePair tubePair : vTubes) {
+			if (firstTubePair == null || (tubePair.x < firstTubePair.x && (tubePair.x + TubePair.WIDTH) >= bird.x)) {
+				firstTubePair = tubePair;
 			}
 		}
 		
@@ -388,11 +401,11 @@ public final class GameController {
 	private void checkNewTube(int gameWidth) {
 		TubePair lastTubePair = null;
 		
-        for (AbstractGameObject obj : vGameObj) {
-            if (obj instanceof TubePair currTubePair && currTubePair.isAlive()) {
+        for (TubePair tubePair : vTubes) {
+            if (tubePair.isAlive()) {
             	// Tenere il TubePair con la x più grande (il più a destra)
-            	if (lastTubePair == null || currTubePair.x > lastTubePair.x) {
-            		lastTubePair = currTubePair;
+            	if (lastTubePair == null || tubePair.x > lastTubePair.x) {
+            		lastTubePair = tubePair;
             	}
             }
         }
@@ -404,63 +417,62 @@ public final class GameController {
 		}
 	}
 	
-	// --- Creazione e Aggiunta Bird e TubePair ---
+	// --- Creazione e Aggiunta FlappyBird e TubePair ---
 	
-	private void addBirds(Set<AbstractGameObject> vBirds) {
-		vGameObj.addAll(vBirds);
-		gameStats.nBirds += vBirds.size();
+	private int getBirdStartY() {
+		return getGameHeight() / 2 - FlappyBird.HEIGHT / 2;
 	}
 	
-	private Set<AbstractGameObject> createRandomBirds(int nBirds) {
-		Set<AbstractGameObject> vBirds = new HashSet<>(nBirds);
-		int startY = getGameHeight() / 2 - FlappyBird.HEIGHT / 2;
-		
-		for (int i = 0; i < nBirds; ++i) {
-			vBirds.add(new FlappyBird(20, startY, new BirdBrain()));
-		}
-		
-		return vBirds;
-	}
-
-	private Set<AbstractGameObject> createBrainedBirds(int nBirds, Optional<BirdBrain> bestBirdBrainOpt) {
-		if (bestBirdBrainOpt.isEmpty()) {
-			return createRandomBirds(nBirds);
-		}
-		
-		BirdBrain bestBirdBrain = bestBirdBrainOpt.get();
-		Set<AbstractGameObject> vBirds = new HashSet<>(nBirds);
-		int startY = getGameHeight() / 2 - FlappyBird.HEIGHT / 2;
-		FlappyBird bird;
-		
-		for (int i = 0; i < nBirds; ++i) {
-			// ogni uccello ha una copia del cervello con pesi aggiornati per evitare che tutti gli uccelli condividano lo stesso cervello e quindi abbiano lo stesso comportamento
-			bird = new FlappyBird(20, startY, new BirdBrain(bestBirdBrain));
-			bird.getBrain().updateWeights();
-			vBirds.add(bird);
-		}
-		
-		return vBirds;
-	}
-	
-	// Creazione Uccelli per la Prima Generazione, 2 casi: con bestBirdBrainOpt vuoto o non vuoto (in caso di caricamento cervello da file)
-	private void addFirstGenBirds() {
-		if (bestBirdBrainOpt.isPresent()) {
-			addBirds(createBrainedBirds(nBirdsXGen, bestBirdBrainOpt));
+	// Posiziona o resetta un FlappyBird nello slot i con le coordinate di partenza e il cervello fornito
+	private void placeBird(int i, int startY, BirdBrain brain) {
+		// Se lo slot è vuoto, creare un nuovo bird
+		if (vBirds[i] == null) {
+			vBirds[i] = new FlappyBird(BIRD_START_X, startY, brain);
+		// Altrimenti resettare il bird esistente con le nuove coordinate e il nuovo cervello
 		} else {
-			addBirds(createRandomBirds(nBirdsXGen));
+			vBirds[i].reset(BIRD_START_X, startY, brain);
 		}
 	}
 	
-	// Creazione Nuovi Uccelli per la Nuova Generazione Dopo la Prima (una parte con bestBirdBrain e una parte casuali)
+	// Slot [from, to) con cervelli casuali
+	private void fillRandomBirds(int from, int to) {
+		int startY = getBirdStartY();
+		for (int i = from; i < to; i++) {
+			placeBird(i, startY, new BirdBrain());
+		}
+	}
+	
+	// Slot [from, to) con copie mutate del miglior cervello (casuali se non esiste)
+	private void fillBrainedBirds(int from, int to, Optional<BirdBrain> bestBrainOpt) {
+		if (bestBrainOpt.isEmpty()) {
+			fillRandomBirds(from, to);
+			return;
+		}
+		
+		BirdBrain best = bestBrainOpt.get(), brain;
+		int startY = getBirdStartY();
+		for (int i = from; i < to; i++) {
+			brain = new BirdBrain(best);
+			brain.updateWeights();
+			placeBird(i, startY, brain);
+		}
+	}
+	
+	// Prima generazione: tutti con bestBirdBrain (se caricato da file), altrimenti tutti casuali
+	private void addFirstGenBirds() {
+		fillBrainedBirds(0, nBirdsXGen, bestBirdBrainOpt);
+		gameStats.nBirds = nBirdsXGen;
+	}
+	
+	// Generazioni successive: una parte con bestBirdBrain e il resto casuali
 	private void addNewGenBirds() {
-		addBirds(createBrainedBirds(nBirdsRegen, getBestBirdBrain()));
-		addBirds(createRandomBirds(nBirdsXGen - nBirdsRegen));
+		fillBrainedBirds(0, nBirdsRegen, bestBirdBrainOpt);
+		fillRandomBirds(nBirdsRegen, nBirdsXGen);
+		gameStats.nBirds = nBirdsXGen;
 	}
 	
 	private void addNewTubePair() {
-		//Set<Tube> newTubePair = Tube.newTubePair(getGameWidth(), getGameHeight());
-	    //vGameObj.addAll(newTubePair);
-		vGameObj.add(new TubePair(getGameWidth(), getGameHeight()));
+		vTubes.add(new TubePair(getGameWidth(), getGameHeight()));
 	}
 	
 	// --- Gestione Autosave ---
@@ -516,17 +528,16 @@ public final class GameController {
 	private void prepareForLoadedBrain() {
 	    gameStats.resetToFirstGen();
 	    gameClock.reset();
-	    vGameObj.clear();
+	    vTubes.clear();
 	}
 	
 	// Transizione naturale alla generazione successiva
 	private void prepareForNewGen() {
-		++gameStats.nGen;
-		gameStats.nBirds = 0;
+		gameStats.nGen++;
 		gameStats.nTubePassed = 0;
 		gameStats.currLifeTime = 0;
 		gameClock.resetGenLifeTime();
-		vGameObj.clear();
+		vTubes.clear();
 		addNewGenBirds();
 	}
 	

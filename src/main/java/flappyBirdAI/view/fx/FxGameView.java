@@ -34,7 +34,6 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 import javafx.stage.Stage;
 import java.util.Objects;
-import java.util.Set;
 
 public class FxGameView implements GameView {
 	
@@ -74,7 +73,7 @@ public class FxGameView implements GameView {
   	private final int initWidth, initHeight;
   	private final boolean isFullScreen;
 
-    private Set<AbstractGameObject> currentVGameObj;
+    private AbstractGameObject[] currentVGameObj;
     
     // --- Timers ---
     
@@ -289,7 +288,7 @@ public class FxGameView implements GameView {
 	}
 	
 	@Override
-	public void updateDisplay(GameStats stats, Set<AbstractGameObject> vGameObj) throws NullPointerException {
+	public void updateDisplay(GameStats stats, AbstractGameObject[] vGameObj) throws NullPointerException {
 		Objects.requireNonNull(stats, "Game Stats Cannot be Null");
 		Objects.requireNonNull(vGameObj, "Game Objects List Cannot be Null");
 		
@@ -310,8 +309,8 @@ public class FxGameView implements GameView {
 	// --- Rendering e Animazioni ---
 	
 	@Override
-	public void preloadSprites(Set<AbstractGameObject> vGameObj) {
-		if (vGameObj != null && !vGameObj.isEmpty()) {
+	public void preloadSprites(AbstractGameObject[] vGameObj) {
+		if (vGameObj != null && vGameObj.length > 0) {
     		// Precaricare le immagini dei GameObject per evitare ritardi durante il rendering
     		spriteRenderer.preloadSprites(vGameObj);
 		}
@@ -319,7 +318,7 @@ public class FxGameView implements GameView {
 	
 	@Override
 	public void updateAnimations() {
-		if (currentVGameObj == null || currentVGameObj.isEmpty()) {
+		if (currentVGameObj == null || currentVGameObj.length == 0) {
             return;
         }
     	
