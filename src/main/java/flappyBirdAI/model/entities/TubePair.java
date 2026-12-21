@@ -7,8 +7,6 @@ package flappyBirdAI.model.entities;
 import flappyBirdAI.model.AbstractGameObject;
 import flappyBirdAI.model.GameObject;
 import java.awt.Rectangle;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 
@@ -52,6 +50,7 @@ public class TubePair extends AbstractGameObject {
         	throw new IllegalStateException("Window Height Too Small: No Tube Can Exist (Height: " + gameHeight + ")");
         }
         
+        this.renderParts = buildRenderParts(tubeUpOpt, tubeDownOpt);
         this.x = x0;
         // La y del TubePair è sempre 0, dato che i tubi partono entrambi da y=0
         this.y = 0;
@@ -86,6 +85,7 @@ public class TubePair extends AbstractGameObject {
         	throw new IllegalStateException("Window Height Too Small: No Tube Can Exist (Height: " + gameHeight + ")");
         }
 		
+        this.renderParts = buildRenderParts(tubeUpOpt, tubeDownOpt);
 		this.x = x0;
         // La y del TubePair è sempre 0, dato che i tubi partono entrambi da y=0
         this.y = 0;
@@ -167,12 +167,11 @@ public class TubePair extends AbstractGameObject {
 	
 	// --- Utility per Rendering ---
 	
-	@Override
-	public List<? extends GameObject> getRenderableComponents() {
-		List<AbstractGameObject> components = new ArrayList<>(2);
-		tubeUpOpt.ifPresent(components::add);
-		tubeDownOpt.ifPresent(components::add);
-		return components;
+	private static GameObject[] buildRenderParts(Optional<Tube> up, Optional<Tube> down) {
+		if (up.isPresent() && down.isPresent()) {
+			return new GameObject[] { up.get(), down.get() };
+		}
+		return new GameObject[] { up.isPresent() ? up.get() : down.get() };
 	}
 	
 	// --- Object Methods Override ---

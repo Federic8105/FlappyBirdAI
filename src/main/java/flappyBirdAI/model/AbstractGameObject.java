@@ -21,6 +21,12 @@ public abstract class AbstractGameObject implements GameObject {
 	protected int frameIndex = 0;
 	protected boolean showSprite = true;
 	
+	// --- Campi per Rendering ---
+	
+	// Parti da disegnare, per un oggetto semplice è solo lui stesso
+	// Creato una volta sola
+	protected GameObject[] renderParts = { this };
+	
 	// --- Getters/Setters e Query di Stato ---
 	
 	@Override
@@ -77,6 +83,13 @@ public abstract class AbstractGameObject implements GameObject {
 		} else {
 			hitBox[0].setBounds(x, y, w, h);
 		}
+	}
+	
+	// --- Utility per Rendering ---
+	
+	@Override
+	public GameObject[] getRenderParts() {
+		return renderParts;
 	}
 	
 	// --- Object Methods Override ---

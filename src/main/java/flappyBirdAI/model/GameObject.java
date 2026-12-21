@@ -5,7 +5,6 @@
 package flappyBirdAI.model;
 
 import java.awt.Rectangle;
-import java.util.List;
 import java.util.Objects;
 
 public interface GameObject {
@@ -22,6 +21,9 @@ public interface GameObject {
 	int getFrameIndex();
 	boolean isShowSprite();
 	void updateHitBox();
+	
+	// Per i GameObject composti da diversi componenti
+	GameObject[] getRenderParts();
 	
 	// --- Metodi di Default per Movimento e Animazioni ---
 	
@@ -49,11 +51,6 @@ public interface GameObject {
 		}
 		
 		return false;
-	}
-	
-	// Per i GameObject composti da diversi componenti
-	default List<? extends GameObject> getRenderableComponents() {
-		return List.of(this);
 	}
 	
 }

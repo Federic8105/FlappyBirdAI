@@ -37,14 +37,14 @@ public interface GameRenderer<G, I> {
 
 	default void preloadSprites(AbstractGameObject[] vGameObj) {
 		Arrays.stream(vGameObj)
-			.flatMap(obj -> obj.getRenderableComponents().stream())
+			.flatMap(obj -> Arrays.stream(obj.getRenderParts()))
 			.map(GameObject::getSpriteDescriptor)
 			.distinct()
 			.forEach(this::ensureLoaded);
 	}
 	
 	default void render(G gc, AbstractGameObject obj) {
-		for (GameObject part : obj.getRenderableComponents()) {
+		for (GameObject part : obj.getRenderParts()) {
 			renderSingle(gc, part);
 		}
 	}
