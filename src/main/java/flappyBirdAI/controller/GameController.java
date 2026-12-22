@@ -394,7 +394,8 @@ public final class GameController {
 		TubePair firstTubePair = null;
 		
 		for (TubePair tubePair : vTubes) {
-			if (firstTubePair == null || (tubePair.x < firstTubePair.x && (tubePair.x + TubePair.WIDTH) >= bird.x)) {
+			// Se il metodo viene chiamato a inizio partita o dopo deleteDeadTubes(), tutti i TubePair in vTubes sono vivi, quindi il controllo tubePair.isAlive() è ridondante
+			if (tubePair.isAlive() && tubePair.x + TubePair.WIDTH >= bird.x && (firstTubePair == null || tubePair.x < firstTubePair.x)) {
 				firstTubePair = tubePair;
 			}
 		}
@@ -406,6 +407,7 @@ public final class GameController {
 		TubePair lastTubePair = null;
 		
         for (TubePair tubePair : vTubes) {
+        	// Se il metodo viene chiamato dopo deleteDeadTubes(), tutti i TubePair in vTubes sono vivi, quindi il controllo tubePair.isAlive() è ridondante
             if (tubePair.isAlive()) {
             	// Tenere il TubePair con la x più grande (il più a destra)
             	if (lastTubePair == null || tubePair.x > lastTubePair.x) {
