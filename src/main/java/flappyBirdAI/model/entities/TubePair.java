@@ -12,6 +12,8 @@ import java.util.Random;
 
 public class TubePair extends AbstractGameObject {
 	
+	// --- Risorse Statiche Condivise ---
+	
 	private static final Random RANDOM = new Random();
 	
 	// --- Costanti di Configurazione per Posizionamento ---
@@ -137,8 +139,8 @@ public class TubePair extends AbstractGameObject {
 	
 	@Override
 	public void updateHitBox() {
-		Rectangle[] hitBoxUp = tubeUpOpt.map(Tube::getHitBox).orElse(new Rectangle[0]);
-		Rectangle[] hitBoxDown = tubeDownOpt.map(Tube::getHitBox).orElse(new Rectangle[0]);
+		Rectangle[] hitBoxUp = tubeUpOpt.map(Tube::getHitBox).orElse(NO_HITBOX);
+		Rectangle[] hitBoxDown = tubeDownOpt.map(Tube::getHitBox).orElse(NO_HITBOX);
 
 		int totalLength = hitBoxUp.length + hitBoxDown.length;
 		

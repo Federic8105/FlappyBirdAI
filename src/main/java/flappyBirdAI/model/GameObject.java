@@ -9,6 +9,11 @@ import java.util.Objects;
 
 public interface GameObject {
 	
+	// --- Costanti ---
+	
+	// Hitbox vuota condivisa per evitare di creare un nuovo array a ogni updateHitBox per un GameObject che non ha componenti
+	public static final Rectangle[] NO_HITBOX = new Rectangle[0];
+	
 	// --- Metodi Astratti per Getters/Setters e Query di Stato e Gestione HitBox ---
 	
 	boolean isAlive();
@@ -44,6 +49,7 @@ public interface GameObject {
 		for (Rectangle ownBox : getHitBox()) {
 			for (Rectangle otherBox : vHitBox) {
 				Objects.requireNonNull(otherBox, "Individual HitBox Cannot be Null");
+				// Controlla sovrapposizione stretta
 				if (ownBox.intersects(otherBox)) {
 					return true;
 				}

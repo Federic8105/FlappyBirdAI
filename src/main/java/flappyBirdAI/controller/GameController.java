@@ -6,6 +6,7 @@ package flappyBirdAI.controller;
 
 import flappyBirdAI.ai.BirdBrain;
 import flappyBirdAI.model.AbstractGameObject;
+import flappyBirdAI.model.GameObject;
 import flappyBirdAI.model.entities.FlappyBird;
 import flappyBirdAI.model.entities.TubePair;
 import flappyBirdAI.view.GameView;
@@ -294,7 +295,7 @@ public final class GameController {
 	}
 	
 	private Rectangle[] getTubeHitBoxes(Optional<TubePair> firstTubePairOpt) {
-		return firstTubePairOpt.isPresent() ? firstTubePairOpt.get().getHitBox() : new Rectangle[0];
+		return firstTubePairOpt.isPresent() ? firstTubePairOpt.get().getHitBox() : GameObject.NO_HITBOX;
 	}
 
 	private boolean checkAndRecreateTubesOnResize(int gameHeight) {
@@ -338,13 +339,16 @@ public final class GameController {
     		tubeX = firstTubePair.x;
     		brainInputs[BirdBrain.IN_Y_CENTER_TUBE_HOLE] = firstTubePair.getYTubeHoleCenter();
     	}
+    	// Verifica se il TubePair è in range di collisione con il Bird
+    	//								  TubePair comincia prima della fine del Bird e finisce dopo l'inizio del Bird
+    	boolean isTubeInRange = hasTube && tubeX < BIRD_START_X + FlappyBird.WIDTH && tubeX + TubePair.WIDTH > BIRD_START_X;
         
         // Posizioni [0, nAliveBirds) contengono bird vivi, posizioni [nAliveBirds, vBirds.length) contengono bird morti
 		while (i < nAliveBirds) {
 			bird = vBirds[i];
 			
         	// Controllo Collisioni e Limiti Schermo - Flappy Bird Morto
-            if (bird.checkCollision(tubeHitBoxes) || bird.isOutOfScreen(gameWidth, gameHeight)) {
+            if ((isTubeInRange && bird.checkCollision(tubeHitBoxes)) || bird.isOutOfScreen(gameWidth, gameHeight)) {
     			bird.setAlive(false);
     			// Swap-remove: l'ultimo vivo prende il posto del morto, che finisce in fondo
     			nAliveBirds--;
