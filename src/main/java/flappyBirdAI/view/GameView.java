@@ -46,9 +46,12 @@ public interface GameView {
     public static final double BAR_HEIGHT_RATIO = 0.8;
     public static final double BAR_GAP_RATIO = 1.0 / 3.0;
     
-    // velocità di scambio frame per animazioni
+    // Velocità di scambio frame per animazioni
     public static final int ANIMATION_REFRESH_MS = 150;
     public static final int AUTO_SAVE_SUCCESS_DISPLAY_MS = 1250;
+    // Intervallo minimo tra due aggiornamenti della label del tempo di vita
+    public static final int LIFE_TIME_LABEL_REFRESH_MS = 10;
+    public static final long LIFE_TIME_LABEL_REFRESH_NS  = LIFE_TIME_LABEL_REFRESH_MS * 1_000_000L;
 	
     // --- Metodi Astratti per Gestione Ciclo di Vita ---
     

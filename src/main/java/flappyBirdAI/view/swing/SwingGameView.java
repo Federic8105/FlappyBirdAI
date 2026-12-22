@@ -70,9 +70,11 @@ public class SwingGameView extends JFrame implements GameView {
 	
 	// --- Campi per Caching delle Statistiche ---
 	
-    private int lastGen = -1, lastNBirds = -1, lastTubePassed = -1, lastMaxTubePassed = -1;
+    private int lastFPS = -1, lastGen = -1, lastNBirds = -1, lastTubePassed = -1, lastMaxTubePassed = -1;
     private boolean lastAutoSaveStatus = false;
     private double lastBestLifeTime = -1.0;
+    // Istante (ns) dell'ultimo aggiornamento della label del tempo di vita
+    private long lastLifeTimeLabelUpdateNs = 0;
 	
 	// --- Campi di Stato ---
     
@@ -790,9 +792,16 @@ public class SwingGameView extends JFrame implements GameView {
 	
 	// .setText() fa repaint automatico della label, quindi non serve chiamare repaint() manualmente
 	private void updateStatsLabels(GameStats stats) {
-		lFPS.setText("FPS: " + stats.fps + "/" + GameClock.MAX_FPS);
-        
-        lCurrLifeTime.setText("LT: " + GameClock.roundAndFormatTwoDecimals(stats.currLifeTime) + "s");
+        if (stats.fps != lastFPS) {
+        	lFPS.setText("FPS: " + stats.fps + "/" + GameClock.MAX_FPS);
+        	lastFPS = stats.fps;
+        }
+
+        long now = System.nanoTime();
+        if (now - lastLifeTimeLabelUpdateNs >= LIFE_TIME_LABEL_REFRESH_NS) {
+        	lCurrLifeTime.setText("LT: " + GameClock.roundAndFormatTwoDecimals(stats.currLifeTime) + "s");
+        	lastLifeTimeLabelUpdateNs = now;
+        }
 		
 		if (stats.bestLifeTime != lastBestLifeTime) {
 			lBestLifeTime.setText("BLT: " + GameClock.roundAndFormatTwoDecimals(stats.bestLifeTime) + "s");
