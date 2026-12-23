@@ -125,9 +125,6 @@ public final class GameController {
 				if (gameStats.nBirds == 0 || brainLoadRequest) {
 					break;
 				}
-				
-				gameClock.setFrameStartTime();
-				
 			}
 			
 			// Acquisizione del Lock per la Pausa
@@ -136,6 +133,9 @@ public final class GameController {
 				if (!isGameRunning()) {
 				
 					synchronized (lock) {
+						// Non si contano gli FPS durante la pausa perchè per risparmiare CPU il thread di gioco dorme per molto più tempo tra un frame e l'altro
+						// quindi gli FPS calcolati sarebbero molto bassi e non rappresentativi del gioco reale
+						
 						gameHeight = getGameHeight();
 						
 						if (checkAndRecreateTubesOnResize(gameHeight)) {
@@ -167,6 +167,9 @@ public final class GameController {
 				if (gameStats.nBirds == 0 || brainLoadRequest) {
 					continue; // al giro successivo il controllo di uscita fa il break
 				}
+				
+				// Inizio effettivo del Frame di Gioco
+				gameClock.setFrameStartTime();
 
 				// Calcolo del Tempo trascorso in Secondi tra Frames (Delta Time del Gioco - Influenzato dal Dt Multiplier)
 				dt = gameClock.getDeltaTime();
@@ -207,8 +210,6 @@ public final class GameController {
 	            deleteDeadTubes();
 				checkNewTube(gameWidth);
 				
-				sleepTime = gameClock.setFrameEndTime();
-				
 				// Aggiornare Statistica FPS
 				gameStats.fps = gameClock.getEMAFPS();
 				
@@ -231,6 +232,8 @@ public final class GameController {
 	            
 	            // Controllo se autosave durante la generazione è da fare e ritorna Optional<BirdBrain> con bestBirdBrain da salvare se è il momento di fare l'autosave, altrimenti Optional vuoto
 	            autoSaveInGenBrain = checkAutoSaveInGen();
+	            
+	            sleepTime = gameClock.getSleepTime();
 			}
 			
 			// Autosave fatta fuori da synchronized per evitare di bloccare il thread di gioco durante serializzazione JSON di brain
@@ -242,6 +245,10 @@ public final class GameController {
 				int sleepTimeNs = (int) (sleepTime % 1_000_000L);
 				
 				try {
+					// Thread.sleep() introduce un ritardo, quindi lo sleep vero durerà sempre di più del tempo richiesto
+					// Per questo sleepTime si calcola rispetto a una scadenza fissa, e non solo sulla durata del frame corrente
+					// (che perdeva quel ritardo e faceva calare gli FPS)
+					// L'eccesso di uno sleep viene recuperato accorciando il successivo, quindi non si accumula
 					Thread.sleep(sleepTimeMs, sleepTimeNs);
 				} catch (InterruptedException e) {
 					throw new RuntimeException(e);

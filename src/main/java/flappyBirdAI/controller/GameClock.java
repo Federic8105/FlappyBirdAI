@@ -32,7 +32,8 @@ public final class GameClock {
     
     // Coda per memorizzare i tempi dei frame più recenti (in nanosecondi)
     private final Deque<Long> dequeFrameDurationsNs = new ArrayDeque<>(FPS_SAMPLE_SIZE);
-    private long frameStartTime, frameEndTime, lastFrameStartTime;
+    // Istante di inizio del frame corrente (ns) (0 = nessun frame precedente), Istante in cui deve finire il frame corrente (ns)
+    private long frameStartTime = 0, nextFrameStartTime;
     private double smoothedFPS = 0;
 
     // --- Campi di Stato per Delta Time ---
@@ -61,7 +62,7 @@ public final class GameClock {
     private volatile boolean isGameRunning = false;
     private final StringBuilder chronoBuilder = new StringBuilder(11);
     
-    // --- Utily Statiche ---
+    // --- Utility Statiche ---
     
     public static String roundAndFormatTwoDecimals(double value) {
         return TWO_DECIMALS.format(Math.round(value * 100) / 100.0);
@@ -70,23 +71,44 @@ public final class GameClock {
     // --- Gestione Frame ---
     
     public void setFrameStartTime() {
-    	lastFrameStartTime = frameStartTime;
+    	long lastFrameStartTime = frameStartTime;
     	frameStartTime = System.nanoTime();
+    	
+    	// 0 = nessun frame precedente (avvio o ripresa dalla pausa) quindi non registrare la durata del frame attuale perchè sarebbe anomala e falserebbe il calcolo degli FPS
+        if (lastFrameStartTime != 0) {
+            registerFrameDuration(frameStartTime - lastFrameStartTime);
+        // In caso di ripresa dalla pausa o avvio del gioco
+        } else {
+        	// Resettare la scadenza del frame corrente perchè quella precedente non è più valida, quindi si riparte da adesso
+        	nextFrameStartTime = frameStartTime;
+        }
     }
     
-    // Ritorna lo sleepTime in ns
-    public long setFrameEndTime() {
-		frameEndTime = System.nanoTime();
-		// Durata totale del frame con sleep - Differenza tra inizio del frame corrente e inizio del frame precedente
-		long totFrameDurationNs = frameStartTime - lastFrameStartTime;
-		
-		// Registrare il tempo del frame solo se è positivo (non contare il primo frame)
-		if (totFrameDurationNs > 0) {
-			registerFrameDuration(totFrameDurationNs);
-		}
-		
-		// Calcolare il tempo di sleep necessario per mantenere gli FPS target
-        return TARGET_FRAME_TIME_NS - (frameEndTime - frameStartTime);
+    /*
+     * Ritorna quanto dormire (ns) a fine frame per mantenere gli FPS target.
+     *
+     * Logica: "questo frame deve finire a un istante preciso, dormi fino a lì".
+     * La scadenza avanza di un frame esatto alla volta, indipendentemente da quando il thread
+     * si sveglia. Se Thread.sleep dorme troppo, lo sleep successivo risulta più corto
+     * e il ritardo non si accumula.
+     *
+     * Un valore <= 0 significa che la scadenza è già passata e non si deve dormire.
+     * Da chiamare una sola volta per frame, perché ogni chiamata fa avanzare la scadenza.
+     */
+    public long getSleepTime() {  
+        long now = System.nanoTime();
+        // Scadenza del frame corrente
+        nextFrameStartTime += TARGET_FRAME_TIME_NS;
+        // sleepTime misurato come differenza tra il tempo di scadenza del frame corrente e il tempo attuale
+        long sleepTime = nextFrameStartTime - now;
+
+        // Se il tempo di sleep indica un ritardo di oltre un frame
+        // Si rinuncia al recupero del frame e si riparte da adesso
+        if (sleepTime < -TARGET_FRAME_TIME_NS) {
+        	nextFrameStartTime = now;
+            sleepTime = 0;
+        }
+        return sleepTime;
 	}
     
     private void registerFrameDuration(long frameDurationNs) {
@@ -115,7 +137,7 @@ public final class GameClock {
         double avgFrameTimeNs = (double) totFrameDurations / dequeFrameDurationsNs.size();
         
         // Convertire in FPS (1 secondo = 1_000_000_000 nanosecondi)   
-        return (int) (1_000_000_000.0 / avgFrameTimeNs);
+        return (int) Math.round(1_000_000_000.0 / avgFrameTimeNs);
     }
     
     // Calcolare gli FPS con media pesata esponenziale
@@ -135,7 +157,7 @@ public final class GameClock {
             smoothedFPS = instantFPS;
         }
         
-        return (int) smoothedFPS;
+        return (int) Math.round(smoothedFPS);
     }
    
     // Calcolare gli FPS attuali basati sull'ultimo frame
@@ -147,7 +169,7 @@ public final class GameClock {
          long lastFrameDuration = dequeFrameDurationsNs.getLast();
          
          // Convertire in FPS (1 secondo = 1_000_000_000 nanosecondi)
-         return (int) (1_000_000_000.0 / lastFrameDuration);
+         return (int) Math.round(1_000_000_000.0 / lastFrameDuration);
     }
     
     // --- Gestione LifeTime della Generazione Attuale ---
@@ -198,6 +220,8 @@ public final class GameClock {
         sessionStartTime = System.currentTimeMillis();
         // Resettare per evitare un salto di tempo anomalo quando il gioco riprende
         lastUpdateTime = System.nanoTime();
+	    // Il prossimo frame non ha un precedente, la pausa non viene contata negli FPS e la scadenza riparte da capo
+        frameStartTime = 0;
         isGameRunning = true;
     }
     
